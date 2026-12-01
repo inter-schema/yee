@@ -1,0 +1,68 @@
+# 03. 상세 기능설계서(FSD) 및 검증 절차서
+
+## 1. 목표 저장소 구조
+
+```text
+agy-multi-agent-orchestrator/
+├── docs/
+│   ├── 01_CONTEXT_AND_DECISIONS.md
+│   ├── 02_CURRENT_STATE.md
+│   └── 03_FUNCTIONAL_SPEC_AND_VERIFICATION.md
+├── justfile                           # 단일 검증 게이트 (just check)
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── src/
+│   ├── bindings.ts                    # [자동 생성] tauri-specta 출력물 (수동 편집 금지)
+│   ├── adapters/
+│   │   ├── BackendAdapter.ts
+│   │   ├── MockAdapter.ts
+│   │   └── TauriSpectaAdapter.ts      # [신규] bindings.ts <-> BackendAdapter 어댑터
+│   ├── components/                    # 기존 5개 컴포넌트 (+ 소폭 보완)
+│   ├── types/protocol.ts
+│   ├── utils/protocolLogic.ts
+│   └── App.tsx
+└── src-tauri/
+    ├── Cargo.toml                     # clippy unwrap/expect/panic deny
+    ├── tauri.conf.json
+    ├── capabilities/default.json      # dialog:allow-open 등 최소 권한
+    └── src/
+        ├── main.rs / lib.rs           # Tauri 빌더 + specta 등록 + 앱 종료 훅
+        ├── error.rs                   # AppError enum (thiserror + specta::Type)
+        ├── protocol.rs                # StreamEvent 및 DTO (protocol.ts 1:1 매핑)
+        ├── state.rs                   # OrchestratorState (세션, 승인 게이트, 프로세스 풀)
+        ├── ipc/
+        │   └── commands.rs            # #[tauri::command] #[specta::specta] 전체
+        ├── process/
+        │   ├── mod.rs
+        │   ├── preflight.rs           # agy / cmdc / codex / git 바이너리 탐색 및 버전 프로브
+        │   ├── win_job.rs             # Windows Job Object (KILL_ON_JOB_CLOSE) + CREATE_NO_WINDOW
+        │   └── worktree.rs            # Git Worktree 생성, diff 추출, 안전 정리
+        ├── engines/
+        │   ├── acp_client.rs          # agent-client-protocol v1.0+ 래퍼 (agy acp / cmdc acp 공용)
+        │   ├── acp_pool.rs            # 워크스페이스(PathBuf)별 cmdc acp 풀 + EOF 재기동 슈퍼바이저
+        │   └── codex_broker.rs        # codex app-server stdio JSON-RPC 상주 브로커
+        └── mcp/
+            └── bridge_server.rs       # rmcp >= 2.0.0 로컬 MCP 서버 (Agy -> Cmd / Codex 위임)
+
+2. IPC 계약 및 데이터 모델 명세
+2.1 Rust ↔ TS 직렬화 정확 일치 규칙
+src-tauri/src/protocol.rs와 src-tauri/src/error.rs의 모든 타입은 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]를 구현한다.
+AgentMode: #[serde(rename_all = "kebab-case")] → CommandCode, AgyCmd, AgyCodex
+EngineSource: #[serde(rename_all = "lowercase")] → Agy, Cmd, Codex
+PermissionMode: #[serde(rename_all = "kebab-case")] → Default, AutoAccept, Plan, DontAsk, Bypass
+SandboxMode: #[serde(rename_all = "kebab-case")] → ReadOnly, WorkspaceWrite
+AppError: #[serde(tag = "kind")] + 각 variant 필드 #[serde(rename_all = "camelCase")]
+Variants: BinaryNotFound, ProcessCrashed, RpcError, Timeout, Cancelled, PermissionDenied, Unknown
+StreamEvent: #[serde(tag = "type", rename_all = "snake_case")] + 각 variant 필드 #[serde(rename_all = "camelCase")]
+Variants: TextDelta, ReasoningDelta, ToolStarted, ToolCompleted, DiffReady, ApprovalRequired, WorkerSpawned, WorkerEvent, WorkerCompleted, TurnCompleted (신규 추가), UsageUpdated, Error.
+2.2 Tauri Commands (src-tauri/src/ipc/commands.rs)
+Command	입력 파라미터	반환 타입	설명
+run_preflight	없음	Result<Vec<CliStatus>, AppError>	agy, cmdc, codex (+ 내부적으로 git) 경로·버전·지연시간 병렬 프로브
+create_session	CreateSessionInput, on_event: Channel<StreamEvent>	Result<SessionInfo, AppError>	모드별 엔진 초기화, 채널 바인딩, SessionInfo 반환 (프롬프트 자동 실행 금지)
+close_session	session_id: String	Result<(), AppError>	세션 정리, 필요 시 임시 Worktree 청소 정책 적용
+send_prompt	session_id: String, prompt: String, options: SendPromptOptions	Result<(), AppError>	비동기 턴 디스패치 시작 (스트림은 Channel<StreamEvent>로 푸시)
+steer_worker	worker_id: String, instruction: String	Result<(), AppError>	실행 중인 워커에 중간 지시(codex: turn/steer, cmdc: 세션 주입/큐잉)
+cancel_turn	target_id: String	Result<(), AppError>	session_id 또는 worker_id 대상 즉시 중단(session/cancel 또는 turn/interrupt)
+resolve_approval	approval_id: String, decision: ApprovalDecision	Result<(), AppError>	대기 중인 oneshot::Sender<ApprovalDecision> 해제 → 하위 CLI 승인 응답 송신
+채널 설계 참고: TauriSpectaAdapter는 createSession 호출 시 new Channel<StreamEvent>()를 생성해 넘기고, 수신된 이벤트를 subscribeEvents 리스너들에게 fan-out한다.

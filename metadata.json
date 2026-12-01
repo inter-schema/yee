@@ -1,0 +1,5 @@
+{
+  "name": "agy-multi-agent-orchestrator",
+  "description": "Multi-agent orchestrator workspace UI with preflight checks, split orchestrator/worker panes, and approval workflow.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/shared/orcaProtocol.ts",
+    "src/shared/orcaProtocol.test.ts",
+    "src/plugins/agent-orca-rs/types.ts",
+    "src/plugins/agent-orca-rs/manifest.ts",
+    "src/plugins/agent-orca-rs/orcaStore.ts",
+    "electron/sidecar/**/*.ts"
+  ]
+}
