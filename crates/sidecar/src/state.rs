@@ -981,6 +981,7 @@ impl OrchestratorState {
     /// 실측 사용량이 보고된 경우에만 UsageUpdated 를 발행한다 (가짜 0 스냅샷 발행 금지).
     async fn emit_usage(&self, cell: &Arc<SessionCell>) {
         let recorded = cell.take_usage();
+        let has_orchestrator = recorded.orchestrator.is_some();
         let Some(orchestrator) = recorded.orchestrator.or_else(|| {
             recorded.worker.as_ref().map(|w| EngineTokenMetrics {
                 engine: w.engine,
@@ -996,7 +997,7 @@ impl OrchestratorState {
             return;
         };
 
-        let worker_only = if recorded.orchestrator.is_some() {
+                let worker_only = if has_orchestrator {
             recorded.worker
         } else {
             None
